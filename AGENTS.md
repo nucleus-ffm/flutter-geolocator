@@ -7,6 +7,75 @@ Process and conduct live in their own files: contribution workflow in
 Conduct](CODE_OF_CONDUCT.md) (report unacceptable behavior to
 [hello@baseflow.com](mailto:hello@baseflow.com)).
 
+## Fork: FOSS Warn (read this first)
+
+This checkout is the [nucleus-ffm fork](https://github.com/nucleus-ffm/flutter-geolocator)
+used by FOSS Warn for F-Droid. The only intentional divergence from upstream
+lives on `fdroid`: `geolocator_android` is built without Google Play Services,
+because F-Droid rejects APKs that contain `com.google.android.gms` classes.
+
+**Your job is to keep this fork up to date.** When the user asks to update the
+fork (for example "update the fork" or "sync upstream"), fetch `upstream`,
+merge `upstream/main` into `fdroid`, resolve the expected conflict, and run the
+verification. The exact commands follow. Stop after verification; do not push.
+
+**Never rebase, amend, or force-push `fdroid`.** Downstream consumers pin a
+full commit SHA from this branch, and rewriting history makes that pin
+unreachable. Merge upstream in; never rewrite the branch.
+
+### Sync with upstream
+
+```bash
+git fetch upstream --tags
+git checkout fdroid
+git merge --no-ff upstream/main
+```
+
+### Resolve the expected conflict
+
+Upstream bumps the dependency line directly below the
+`play-services-location` line this fork deletes, so Git cannot merge the two.
+Keep upstream's version and delete the Play Services line again:
+
+```bash
+git checkout --theirs -- geolocator_android/android/build.gradle
+sed -i "/com\.google\.android\.gms:play-services-location/d" \
+  geolocator_android/android/build.gradle
+git add geolocator_android/android/build.gradle
+```
+
+If `FusedLocationClient.java` has a modify/delete conflict, keep it deleted:
+
+```bash
+git rm geolocator_android/android/src/main/java/com/baseflow/geolocator/location/FusedLocationClient.java
+```
+
+If `GeolocationManager.java` conflicts, keep this fork's behavior: drop the
+`com.google.android.gms` imports and the `isGooglePlayServicesAvailable`
+probe, and always return `new LocationManagerClient(context, locationOptions)`.
+The `forceAndroidLocationManager` argument stays in the signature.
+
+Finish with `git commit` (accept the prepared merge message).
+
+### Verify
+
+```bash
+# Must print nothing:
+grep -rn 'com\.google\.android\.gms' \
+  geolocator_android/android/build.gradle \
+  geolocator_android/android/src
+
+# Must not exist:
+test ! -e geolocator_android/android/src/main/java/com/baseflow/geolocator/location/FusedLocationClient.java
+
+# The patched Java must still compile:
+cd geolocator_android/example
+flutter pub get
+flutter build apk --release
+```
+
+Stop after verification. Do not push; leave the branch for the maintainer.
+
 ## Scope and stack
 
 - This repo is the **geolocator federated plugin** monorepo maintained by
